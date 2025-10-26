@@ -1,4 +1,3 @@
-// DoodleWall.jsx
 import React, { useRef, useState, useEffect } from "react";
 import stickynote1 from "./assets/stickynotes/stickynote1.png";
 import stickynote2 from "./assets/stickynotes/stickynote2.png";
@@ -6,10 +5,10 @@ import stickynote3 from "./assets/stickynotes/stickynote3.png";
 import stickynote4 from "./assets/stickynotes/stickynote4.png";
 
 const stickyNotes = [stickynote1, stickynote2, stickynote3, stickynote4];
-const STORAGE_KEY = "mm_doodles_v1";
+const STORAGE_KEY = "mm_doodles_v2";
 
 export default function DoodleWall() {
-  // ✅ Load once, before first render
+  // load notes once
   const [notes, setNotes] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -20,39 +19,47 @@ export default function DoodleWall() {
     }
   });
 
-  const canvasRef = useRef(null);
-  const [drawing, setDrawing] = useState(false);
-  const [ctx, setCtx] = useState(null);
-
-  // ✅ Save every time notes change (with guard)
+  // persist on change
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
     } catch (e) {
-      console.warn("Saving doodles failed (quota?):", e);
-      // Optional: drop the oldest and try again
-      if (notes.length > 0) {
-        try {
-          const trimmed = notes.slice(1);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-          // reflect the trim in state so next changes keep working
-          // (comment out if you don't want auto-trim)
-          // setNotes(trimmed);
-        } catch {}
-      }
+      console.warn("Saving doodles failed:", e);
     }
   }, [notes]);
+
+  // board ref for bounds when placing/dragging
+  const boardRef = useRef(null);
+
+  // modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalBg, setModalBg] = useState(stickyNotes[0]);
+  const canvasRef = useRef(null);
+  const [drawing, setDrawing] = useState(false);
+  const [ctx, setCtx] = useState(null);
+
+  // open modal with random sticky background
+  const openModal = () => {
+    setModalBg(stickyNotes[(Math.random() * stickyNotes.length) | 0]);
+    setModalOpen(true);
+    setTimeout(() => {
+      const c = canvasRef.current;
+      if (c) {
+        const ctx2 = c.getContext("2d");
+        ctx2.clearRect(0, 0, c.width, c.height);
+      }
+    }, 0);
+  };
 
   const startDrawing = (e) => {
     const canvas = canvasRef.current;
     const rect = canvas.getBoundingClientRect();
-    const c = canvas.getContext("2d");
-    c.beginPath();
-    c.moveTo(
-      (e.clientX || e.touches?.[0]?.clientX) - rect.left,
-      (e.clientY || e.touches?.[0]?.clientY) - rect.top
-    );
-    setCtx(c);
+    const cx = canvas.getContext("2d");
+    cx.beginPath();
+    const get = (ev) => (ev.touches ? ev.touches[0] : ev);
+    const p = get(e);
+    cx.moveTo(p.clientX - rect.left, p.clientY - rect.top);
+    setCtx(cx);
     setDrawing(true);
   };
 
@@ -60,11 +67,11 @@ export default function DoodleWall() {
     if (!drawing || !ctx) return;
     const canvas = canvasRef.current;
     const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX || e.touches?.[0]?.clientX) - rect.left;
-    const y = (e.clientY || e.touches?.[0]?.clientY) - rect.top;
-    ctx.lineTo(x, y);
-    ctx.strokeStyle = "#333";
-    ctx.lineWidth = 2;
+    const get = (ev) => (ev.touches ? ev.touches[0] : ev);
+    const p = get(e);
+    ctx.lineTo(p.clientX - rect.left, p.clientY - rect.top);
+    ctx.strokeStyle = "#2b2b2b";
+    ctx.lineWidth = 2.5;
     ctx.lineCap = "round";
     ctx.stroke();
   };
@@ -75,78 +82,193 @@ export default function DoodleWall() {
     ctx?.closePath();
   };
 
-  const addNote = () => {
+  // add new note to board
+  const postNote = () => {
+    const board = boardRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!board || !canvas) return;
 
-    // ✅ Use JPEG to reduce localStorage size (much smaller than PNG)
-    const img = canvas.toDataURL("image/jpeg", 0.8);
-    const bg = stickyNotes[(Math.random() * stickyNotes.length) | 0];
+    const img = canvas.toDataURL("image/png");
+    const boardRect = board.getBoundingClientRect();
+    const noteW = 180;
+    const noteH = 180;
+    const x = Math.max(
+      0,
+      Math.floor(Math.random() * (boardRect.width - noteW))
+    );
+    const y = Math.max(
+      0,
+      Math.floor(Math.random() * (boardRect.height - noteH))
+    );
 
     setNotes((prev) => [
       ...prev,
-      { id: Date.now(), img, bg, rot: (Math.random() - 0.5) * 6 }, // small random tilt (optional)
+      {
+        id: Date.now(),
+        img,
+        bg: modalBg,
+        rot: (Math.random() - 0.5) * 8,
+        x,
+        y,
+        z: prev.length + 1,
+      },
     ]);
+    setModalOpen(false);
+  };
 
-    // clear canvas for next doodle
-    const c = canvas.getContext("2d");
-    c.clearRect(0, 0, canvas.width, canvas.height);
+  const cancelModal = () => {
+    setModalOpen(false);
+  };
+
+  // dragging
+  const onPointerDown = (e, id) => {
+    const board = boardRef.current;
+    if (!board) return;
+  
+    const noteEl = e.currentTarget;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = noteEl.getBoundingClientRect();
+    const boardRect = board.getBoundingClientRect();
+    const offsetX = startX - rect.left;
+    const offsetY = startY - rect.top;
+  
+    let hasMoved = false; // ✅ track whether it's an actual drag
+  
+    // Bring to front
+    setNotes(prev => {
+      const maxZ = prev.reduce((m, n) => Math.max(m, n.z || 0), 0) + 1;
+      return prev.map(n => (n.id === id ? { ...n, z: maxZ } : n));
+    });
+  
+    const move = ev => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+  
+      // ✅ Ignore tiny cursor jitters (< 3px movement)
+      if (!hasMoved && Math.abs(dx) < 0 && Math.abs(dy) < 0) return;
+      hasMoved = true;
+  
+      const cx = ev.clientX - boardRect.left - offsetX;
+      const cy = ev.clientY - boardRect.top - offsetY;
+      setNotes(prev =>
+        prev.map(n =>
+          n.id === id
+            ? {
+                ...n,
+                x: Math.min(Math.max(0, cx), boardRect.width - rect.width),
+                y: Math.min(Math.max(0, cy), boardRect.height - rect.height),
+              }
+            : n
+        )
+      );
+    };
+  
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+  
+      // ✅ Optional: if you want to treat simple clicks differently
+      if (!hasMoved) {
+        // e.g., could open note details, or just do nothing
+      }
+    };
+  
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  
+
+  const deleteNote = (id) => {
+    setNotes((prev) => prev.filter((n) => n.id !== id));
   };
 
   return (
     <div className="wall">
-      <h1>🎨 Doodle Wall</h1>
+      <h1 className="wall-title">Doodle Wall</h1>
 
-      <canvas
-        ref={canvasRef}
-        width={300}
-        height={300}
-        style={{
-          border: "2px dashed #aaa",
-          background: "#fff8c2",
-          cursor: "crosshair",
-          touchAction: "none",
-        }}
-        onMouseDown={startDrawing}
-        onMouseMove={draw}
-        onMouseUp={stopDrawing}
-        onMouseLeave={stopDrawing}
-        onTouchStart={(e) => { e.preventDefault(); startDrawing(e); }}
-        onTouchMove={(e) => { e.preventDefault(); draw(e); }}
-        onTouchEnd={(e) => { e.preventDefault(); stopDrawing(); }}
-      />
-
-      <div style={{ marginTop: 10 }}>
-        <button onClick={addNote}>Post Note</button>
+      <div className="toolbar">
+        <button className="btn primary" onClick={openModal}>
+          Add Doodle
+        </button>
       </div>
 
-      <div className="wall-grid">
+      <div ref={boardRef} className="board">
         {notes.map((n) => (
           <div
             key={n.id}
             className="note"
             style={{
+              transform: `translate(${n.x}px, ${n.y}px) rotate(${n.rot}deg)`,
+              zIndex: n.z || 1,
               backgroundImage: `url(${n.bg})`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              width: 180,
-              height: 180,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 12,
-              boxShadow: "0 4px 10px rgba(0,0,0,.1)",
-              transform: `rotate(${n.rot || 0}deg)`,
             }}
+            onPointerDown={(e) => onPointerDown(e, n.id)}
           >
-            <img
-              src={n.img}
-              alt="user doodle"
-              style={{ width: "80%", height: "80%", objectFit: "contain" }}
-            />
+            <img className="note-img" src={n.img} alt="doodle" />
+            <button
+              className="note-delete"
+              aria-label="Delete"
+              onClick={(e) => {
+                e.stopPropagation();
+                deleteNote(n.id);
+              }}
+              title="Delete"
+            >
+              ×
+            </button>
           </div>
         ))}
       </div>
+
+      {/* Modal */}
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={cancelModal}>
+          <div
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="modal-sticky"
+              style={{ backgroundImage: `url(${modalBg})` }}
+            >
+              <canvas
+                ref={canvasRef}
+                width={520}
+                height={520}
+                className="modal-canvas"
+                onMouseDown={startDrawing}
+                onMouseMove={draw}
+                onMouseUp={stopDrawing}
+                onMouseLeave={stopDrawing}
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  startDrawing(e);
+                }}
+                onTouchMove={(e) => {
+                  e.preventDefault();
+                  draw(e);
+                }}
+                onTouchEnd={(e) => {
+                  e.preventDefault();
+                  stopDrawing();
+                }}
+              />
+            </div>
+
+            <div className="modal-actions">
+              <button className="btn subtle" onClick={cancelModal}>
+                Cancel
+              </button>
+              <button className="btn primary" onClick={postNote}>
+                Post
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

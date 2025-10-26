@@ -23,7 +23,7 @@ function loadYT() {
   });
 }
 
-export default function BoomboxButton() {
+export default function BoomboxButton({ className = "boombox-fixed", style }) {
   const mountId = useRef(`yt-audio-${Math.random().toString(36).slice(2)}`);
   const playerRef = useRef(null);
 
@@ -104,7 +104,7 @@ export default function BoomboxButton() {
 
     // src/BoomboxButton.js
     return (
-      <div className="boombox-row">
+      <div className={className} style={style}>
         <button
           className={`boombox-btn ${playing ? "on" : ""}`}
           type="button"

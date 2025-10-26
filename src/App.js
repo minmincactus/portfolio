@@ -1,7 +1,6 @@
 // src/App.js
 import React from "react";
 import { HashRouter as Router, Routes, Route, Link } from "react-router-dom";
-import { createPortal } from "react-dom";          // ⬅️ add this
 import Header from "./Header";
 import Footer from "./Footer";
 import Home from "./Home";
@@ -11,43 +10,27 @@ import ArtPiece from "./ArtPiece";
 import Store from "./Store";
 import Blog from "./Blog";
 import DoodleWall from "./DoodleWall";
-
 import Splash from "./Splash";
 import "./styles.css";
 import logo from "./assets/logo.png";
-import BoomboxButton from "./BoomboxButton.js";
+import BoomboxButton from "./BoomboxButton";
 
 function SiteShell() {
   return (
     <>
-      {/* Render boombox straight to <body> so it never scrolls with content */}
-      {createPortal(
-        <div
-          className="boombox-fixed"                 // class is optional; inline style does the work
-          style={{
-            position: "fixed",
-            top: 12,
-            right: 12,
-            zIndex: 10000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "auto",
-          }}
-        >
-          <BoomboxButton />
-        </div>,
-        document.body
-      )}
+      {/* Masthead holds logo + nav + boombox */}
+      <div className="masthead">
+        <div className="logo-container">
+          <Link to="/home">
+            <img src={logo} alt="Minminmachine Logo" className="logo-image" />
+          </Link>
+        </div>
 
-      {/* centered logo */}
-      <div className="logo-container">
-        <Link to="/home">
-          <img src={logo} alt="Minminmachine Logo" className="logo-image" />
-        </Link>
+        {/* boombox now lives inside the masthead and will scroll away */}
+        <BoomboxButton className="boombox-inline" />
+
+        <Header />
       </div>
-
-      <Header />
 
       <Routes>
         <Route path="/home" element={<Home />} />
